@@ -6,13 +6,15 @@
 
 import hashlib
 import os
+import shutil
 import tempfile
+import zipfile
 
 import httpx
 from dataclasses import dataclass, field
 from typing import Generic, Optional, TypeVar
 
-from utils import _json, parse_shopee_pdf
+from utils import _json, parse_shopee_pdf, parse_zip_pdfs
 from __api import (
     COMMON_HEADERS,
     DOWNLOAD_INCOME_URL,
@@ -185,7 +187,7 @@ def request_income_statement(
     statement_type: str,
     start_time: str,
     end_time: str,
-    payout_ids: list[str],
+    payout_ids: list[str] | None = None,
     cookies: Optional[dict[str, str]] = None,
 ) -> ApiResult[RequestIncomeStatementData]:
     """申请生成进账报表 PDF.
@@ -201,15 +203,16 @@ def request_income_statement(
         statement_type: 报表类型，如 ``"fixed_date"``
         start_time:     起始日期，格式 ``YYYYMMDD``（如 ``"20251001"``）
         end_time:       结束日期，格式 ``YYYYMMDD``（如 ``"20251001"``）
-        payout_ids:     要生成的报表 payout_id 列表
+        payout_ids:     可选。传 ``None`` 则批量生成整个日期范围内的所有报表（返回 ZIP）
         cookies:        已有 cookie（必须含 SPC_CNSC_SESSION）
     """
-    payload = {
+    payload: dict = {
         "statement_type": statement_type,
         "start_time": start_time,
         "end_time": end_time,
-        "payout_ids": payout_ids,
     }
+    if payout_ids is not None:
+        payload["payout_ids"] = payout_ids
 
     resp = httpx.post(REQUEST_INCOME_URL, json=payload,
                       headers=COMMON_HEADERS, cookies=cookies)
@@ -259,15 +262,15 @@ def get_income_detail(
     document_id: int,
     save: bool = False,
     cookies: Optional[dict[str, str]] = None,
-) -> ApiResult[IncomeDetail]:
-    """获取进账报表详情（下载 PDF 并解析返回结构化数据）.
+) -> ApiResult[list[IncomeDetail]]:
+    """获取进账报表详情（下载 → 解析 PDF/ZIP 返回结构化数据）.
 
-    内部使用 ``parse_shopee_pdf`` 解析，返回 ``IncomeDetail`` 结构体，
-    所有数值字段默认为 ``0.0``，不会缺失。
+    自动识别响应是单一 PDF 还是 ZIP 压缩包（同一天多笔 payout 时），
+    统一返回 ``list[IncomeDetail]``。
 
     Args:
         document_id: 要获取详情的报表 document_id
-        save:        是否将 PDF 保存到 ``instance/income/{document_id}.pdf``
+        save:        是否将 PDF 保存到 ``instance/income/{日期}.pdf``
         cookies:     已有 cookie（必须含 SPC_CNSC_SESSION）
     """
     resp = httpx.get(
@@ -280,35 +283,39 @@ def get_income_detail(
         return ApiResult(
             success=False,
             cookies=dict(resp.cookies),
-            data=None,
+            data=[],
             response=resp,
         )
 
-    if save:
-        # 保存到 instance/income/
-        _instance_dir = os.path.join(
-            os.path.dirname(os.path.dirname(__file__)), "instance", "income"
-        )
-        os.makedirs(_instance_dir, exist_ok=True)
-        save_path = os.path.join(_instance_dir, f"{document_id}.pdf")
-        with open(save_path, "wb") as f:
-            f.write(resp.content)
-    else:
-        # 临时文件，用完即删
-        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
-            f.write(resp.content)
-            save_path = f.name
+    # 保存到临时文件，判断是 ZIP 还是单一 PDF
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
+        f.write(resp.content)
+        tmp_path = f.name
+
+    _instance_dir = os.path.join(
+        os.path.dirname(os.path.dirname(__file__)), "instance", "income"
+    )
 
     try:
-        data = parse_shopee_pdf(save_path)
-    finally:
-        if not save:
-            os.unlink(save_path)
+        if zipfile.is_zipfile(tmp_path):
+            details = parse_zip_pdfs(tmp_path, _instance_dir if save else None)
+        else:
+            detail = parse_shopee_pdf(tmp_path)
+            if save:
+                os.makedirs(_instance_dir, exist_ok=True)
+                save_path = os.path.join(_instance_dir, f"{detail.statement_date}.pdf")
+                shutil.move(tmp_path, save_path)
+            else:
+                os.unlink(tmp_path)
+            details = [detail]
+    except Exception:
+        os.unlink(tmp_path)
+        raise
 
     return ApiResult(
         success=True,
         cookies=dict(resp.cookies),
-        data=data,
+        data=details,
         response=resp,
     )
 

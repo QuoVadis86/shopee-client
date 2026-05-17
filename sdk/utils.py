@@ -4,6 +4,9 @@ from __future__ import annotations
 import re
 import os
 import io
+import shutil
+import tempfile
+import zipfile
 from urllib.request import urlopen
 from urllib.parse import urlparse
 import httpx
@@ -306,6 +309,44 @@ def parse_shopee_pdf(source: str) -> IncomeDetail:
         exchange_rate=result.get("exchange_rate", 0.0),
         validation_difference=validation_diff,
     )
+
+
+def parse_zip_pdfs(zip_path: str, save_dir: str | None = None) -> list[IncomeDetail]:
+    """解析 ZIP 包中的每个 PDF，可选保存到本地.
+
+    Args:
+        zip_path: ZIP 文件路径
+        save_dir: 指定保存目录（传 ``None`` 则不保留文件）
+
+    Returns:
+        按 ZIP 内文件排序后的 ``IncomeDetail`` 列表
+    """
+    extract_dir = tempfile.mkdtemp()
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            zf.extractall(extract_dir)
+        pdf_files = sorted(
+            os.path.join(extract_dir, f)
+            for f in os.listdir(extract_dir)
+            if f.lower().endswith(".pdf")
+        )
+        if not pdf_files:
+            raise ValueError("ZIP 中未找到 PDF 文件")
+
+        details = []
+        for idx, pdf_path in enumerate(pdf_files, 1):
+            detail = parse_shopee_pdf(pdf_path)
+            if save_dir:
+                os.makedirs(save_dir, exist_ok=True)
+                suffix = f"_{idx}" if len(pdf_files) > 1 else ""
+                save_path = os.path.join(save_dir, f"{detail.statement_date}{suffix}.pdf")
+                shutil.copy2(pdf_path, save_path)
+            details.append(detail)
+    finally:
+        shutil.rmtree(extract_dir, ignore_errors=True)
+        os.unlink(zip_path)
+
+    return details
 
 
 if __name__ == "__main__":
