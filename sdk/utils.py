@@ -314,6 +314,12 @@ def parse_shopee_pdf(source: str) -> IncomeDetail:
 def parse_zip_pdfs(zip_path: str, save_dir: str | None = None) -> list[IncomeDetail]:
     """解析 ZIP 包中的每个 PDF，可选保存到本地.
 
+    同一天多份 PDF 时保存为子目录形式，
+    便于 ``get_income_detail`` 按日期命中缓存：
+
+    - 单份 → ``{save_dir}/2026-02-26.pdf``
+    - 多份 → ``{save_dir}/2026-02-26/1.pdf``
+
     Args:
         zip_path: ZIP 文件路径
         save_dir: 指定保存目录（传 ``None`` 则不保留文件）
@@ -333,15 +339,23 @@ def parse_zip_pdfs(zip_path: str, save_dir: str | None = None) -> list[IncomeDet
         if not pdf_files:
             raise ValueError("ZIP 中未找到 PDF 文件")
 
-        details = []
-        for idx, pdf_path in enumerate(pdf_files, 1):
-            detail = parse_shopee_pdf(pdf_path)
-            if save_dir:
-                os.makedirs(save_dir, exist_ok=True)
-                suffix = f"_{idx}" if len(pdf_files) > 1 else ""
-                save_path = os.path.join(save_dir, f"{detail.statement_date}{suffix}.pdf")
-                shutil.copy2(pdf_path, save_path)
-            details.append(detail)
+        # 先全部解析，再按日期分组保存
+        parsed = [(parse_shopee_pdf(p), p) for p in pdf_files]
+        details = [d for d, _ in parsed]
+
+        if save_dir:
+            os.makedirs(save_dir, exist_ok=True)
+            by_date: dict[str, list[tuple[IncomeDetail, str]]] = {}
+            for item in parsed:
+                by_date.setdefault(item[0].statement_date, []).append(item)
+
+            for date_str, group in by_date.items():
+                for idx, (_, src_path) in enumerate(group, 1):
+                    suffix = f"_{idx}" if len(group) > 1 else ""
+                    save_path = os.path.join(save_dir, f"{date_str}{suffix}.pdf")
+                    if not os.path.exists(save_path):
+                        shutil.copy2(src_path, save_path)
+
     finally:
         shutil.rmtree(extract_dir, ignore_errors=True)
         os.unlink(zip_path)

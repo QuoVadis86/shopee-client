@@ -8,6 +8,7 @@ import hashlib
 import os
 import shutil
 import tempfile
+import time
 import zipfile
 
 import httpx
@@ -256,66 +257,90 @@ def get_income_statement_status(
     )
 
 
-# ── 下载进账报表 PDF ───────────────────────────────────
+# ── 获取进账报表详情（按 payout_id） ───────────────────
 
 def get_income_detail(
-    document_id: int,
-    save: bool = False,
+    payout_id: str,
+    shopee_id: int,
+    statement_date: str,
     cookies: Optional[dict[str, str]] = None,
 ) -> ApiResult[list[IncomeDetail]]:
-    """获取进账报表详情（下载 → 解析 PDF/ZIP 返回结构化数据）.
+    """按 payout_id 获取进账报表详情（自动走缓存 → 申请 → 轮询 → 下载）.
 
-    自动识别响应是单一 PDF 还是 ZIP 压缩包（同一天多笔 payout 时），
-    统一返回 ``list[IncomeDetail]``。
+    缓存文件：``instance/income/{shopee_id}/{statement_date}_{payout_id}.pdf``。
 
     Args:
-        document_id: 要获取详情的报表 document_id
-        save:        是否将 PDF 保存到 ``instance/income/{日期}.pdf``
-        cookies:     已有 cookie（必须含 SPC_CNSC_SESSION）
+        payout_id:       进账报表 payout_id
+        shopee_id:       店铺 Shopee ID
+        statement_date:  账单日期 ``YYYY-MM-DD``
+        cookies:         已有 cookie（必须含 SPC_CNSC_SESSION）
     """
+    _cache_dir = os.path.join(
+        os.path.dirname(os.path.dirname(__file__)),
+        "instance", "income", str(shopee_id),
+    )
+    cache_path = os.path.join(_cache_dir, f"{statement_date}_{payout_id}.pdf")
+
+    # ── 缓存命中 ──
+    if os.path.exists(cache_path):
+        return ApiResult(
+            success=True,
+            cookies=dict(cookies) if cookies else {},
+            data=[parse_shopee_pdf(cache_path)],
+            response=None,
+        )
+
+    # ── 未命中 → 申请 → 轮询 → 下载 ──
+    yyyymmdd = statement_date.replace("-", "")
+    gen = request_income_statement(
+        statement_type="fixed_date",
+        start_time=yyyymmdd,
+        end_time=yyyymmdd,
+        payout_ids=[payout_id],
+        cookies=cookies,
+    )
+    if not gen.data:
+        return ApiResult(
+            success=False,
+            cookies=dict(gen.cookies),
+            data=[],
+            response=gen.response,
+        )
+
+    doc_id = gen.data.document_id
+    ck = dict(cookies) if cookies else {}
+    ck.update(gen.cookies)
+
+    while True:
+        sr = get_income_statement_status(document_ids=[doc_id], cookies=ck)
+        ck.update(sr.cookies)
+        if all(s.status == 2 for s in (sr.data or [])):
+            break
+        time.sleep(2)
+
+    # 下载
     resp = httpx.get(
         DOWNLOAD_INCOME_URL,
-        params={"document_id": document_id},
+        params={"document_id": doc_id},
         headers=COMMON_HEADERS,
-        cookies=cookies,
+        cookies=ck,
     )
     if not resp.is_success:
         return ApiResult(
-            success=False,
-            cookies=dict(resp.cookies),
-            data=[],
-            response=resp,
+            success=False, cookies=dict(resp.cookies), data=[], response=resp,
         )
 
-    # 保存到临时文件，判断是 ZIP 还是单一 PDF
-    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
+    # 保存到缓存
+    os.makedirs(_cache_dir, exist_ok=True)
+    with open(cache_path, "wb") as f:
         f.write(resp.content)
-        tmp_path = f.name
 
-    _instance_dir = os.path.join(
-        os.path.dirname(os.path.dirname(__file__)), "instance", "income"
-    )
-
-    try:
-        if zipfile.is_zipfile(tmp_path):
-            details = parse_zip_pdfs(tmp_path, _instance_dir if save else None)
-        else:
-            detail = parse_shopee_pdf(tmp_path)
-            if save:
-                os.makedirs(_instance_dir, exist_ok=True)
-                save_path = os.path.join(_instance_dir, f"{detail.statement_date}.pdf")
-                shutil.move(tmp_path, save_path)
-            else:
-                os.unlink(tmp_path)
-            details = [detail]
-    except Exception:
-        os.unlink(tmp_path)
-        raise
-
+    # 解析
+    detail = parse_shopee_pdf(cache_path)
     return ApiResult(
         success=True,
         cookies=dict(resp.cookies),
-        data=details,
+        data=[detail],
         response=resp,
     )
 
