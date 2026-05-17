@@ -7,9 +7,9 @@
 import os
 import time
 
-import __core as core
-import __db as db
-from __models import IncomeDetail, IncomeStatementItem
+from . import __core as core
+from . import __db as db
+from .__models import IncomeDetail, IncomeStatementItem
 
 
 class Client:

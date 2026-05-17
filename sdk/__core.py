@@ -14,8 +14,8 @@ import httpx
 from dataclasses import dataclass, field
 from typing import Generic, Optional, TypeVar
 
-from utils import _json, parse_shopee_pdf, parse_zip_pdfs
-from __api import (
+from .utils import _json, parse_shopee_pdf, parse_zip_pdfs
+from .__api import (
     COMMON_HEADERS,
     DOWNLOAD_INCOME_URL,
     GET_INCOME_STATUS_URL,
@@ -26,7 +26,7 @@ from __api import (
     SEND_VCODE_URL,
     SET_SHOP_URL,
 )
-from __models import (
+from .__models import (
     CursorPage,
     IncomeDetail,
     IncomeStatementData,

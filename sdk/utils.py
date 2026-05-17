@@ -11,7 +11,7 @@ from urllib.request import urlopen
 from urllib.parse import urlparse
 import httpx
 
-from __models import IncomeDetail
+from .__models import IncomeDetail
 # ── 金额单位转换 ──────────────────────────────────────────
 
 # Shopee 进账报表的金额以 1/100,000 泰铢为最小单位存储。
