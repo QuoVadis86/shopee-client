@@ -1,9 +1,9 @@
 """测试：DB 恢复 → set_shop → 进账报表（完整 cookie 链）."""
 import time
-from client import Client
-from tools import Tools
-from utils import fmt_thb
-import db
+from sdk.client import Client
+from sdk.tools import Tools
+from sdk.utils import fmt_thb
+import sdk.__db as __db
 
 cli = Client(phone="8613107126910", password="sweethome2025", shop_id=1559774209)
 print(f"DB cookies: { {k: v[:20] for k, v in cli._cookies.items()} }")
@@ -11,7 +11,7 @@ print(f"DB cookies: { {k: v[:20] for k, v in cli._cookies.items()} }")
 # 清掉过期 session，只留 SPC_F 重新登录
 spc_f = cli._cookies.get("SPC_F", "")
 cli._cookies = {"SPC_F": spc_f}
-db.update_session(cli.phone, spc_f, "")
+__db.update_session(cli.phone, spc_f, "")
 
 ok = cli.login()
 print(f"\nlogin() → {ok}")

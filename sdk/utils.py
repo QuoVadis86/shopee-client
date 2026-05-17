@@ -6,6 +6,7 @@ import os
 import io
 from urllib.request import urlopen
 from urllib.parse import urlparse
+import httpx
 # ── 金额单位转换 ──────────────────────────────────────────
 
 # Shopee 进账报表的金额以 1/100,000 泰铢为最小单位存储。
@@ -33,6 +34,11 @@ def fmt_thb(amount: int) -> str:
     '123.46 THB'
     """
     return f"{to_thb(amount):.2f} THB"
+def _json(resp: httpx.Response) -> dict | None:
+    try:
+        return resp.json()
+    except Exception:
+        return None
 
 def _read_pdf(source) -> str:
     """从本地文件或 URL 读取 PDF，返回文本内容"""
