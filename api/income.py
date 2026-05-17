@@ -29,6 +29,8 @@ class SummaryResponse(BaseModel):
     deductions: float = 0.0
     total_disbursement_USD: float = 0.0
     total_platform_fees: float = 0.0
+    deductions_by_type: dict[str, float] = {}
+    total_wallet_deductions: float = 0.0
 
 
 @router.get("/summary/{shopee_id}", response_model=SummaryResponse)

@@ -97,3 +97,27 @@ class IncomeStatementStatusItem:
     file_name: str
     status: int                # 状态码（如 2=已完成）
     generated_time: int
+
+
+# ── 交易流水 ────────────────────────────────────────────
+
+@dataclass
+class TransactionLogItem:
+    """钱包交易流水记录."""
+    date: int                  # Unix 时间戳
+    transaction_group: str     # topup / deduction
+    transaction_type: str
+    amount: int                # 1/100,000 THB
+    transaction_id: str
+    paid_credit: int = 0
+    free_credit: int = 0
+    target_affiliate_name: str | None = None
+    received_from: str = ""
+    topup: dict | None = None
+
+
+@dataclass
+class TransactionHistoryData:
+    """交易流水响应 data 字段."""
+    list: list[TransactionLogItem]
+    total: int

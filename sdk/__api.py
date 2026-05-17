@@ -64,3 +64,11 @@ DOWNLOAD_INCOME_URL = (
     "https://seller.shopee.cn/api/v4/accounting/cbpc/seller_income/"
     "income_statement/download_income_statement_file"
 )
+
+
+# ── 钱包/交易记录 ──────────────────────────────────────
+# 营销钱包交易流水（含广告扣费、充值等）
+
+TRANSACTION_URL = (
+    "https://seller.shopee.cn/api/pas/v1/transaction_history/get/"
+)

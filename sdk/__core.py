@@ -25,6 +25,7 @@ from .__api import (
     REQUEST_INCOME_URL,
     SEND_VCODE_URL,
     SET_SHOP_URL,
+    TRANSACTION_URL,
 )
 from .__models import (
     CursorPage,
@@ -33,6 +34,8 @@ from .__models import (
     IncomeStatementItem,
     IncomeStatementStatusItem,
     RequestIncomeStatementData,
+    TransactionHistoryData,
+    TransactionLogItem,
 )
 
 T = TypeVar("T")
@@ -310,6 +313,61 @@ def get_income_detail(
         success=True,
         cookies=dict(resp.cookies),
         data=details,
+        response=resp,
+    )
+
+
+# ── 交易流水 ────────────────────────────────────────────
+
+def get_transaction_history(
+    start_time: int,
+    end_time: int,
+    limit: int = 10,
+    offset: int = 0,
+    transaction_type_list: list[str] | None = None,
+    cookies: Optional[dict[str, str]] = None,
+) -> ApiResult[TransactionHistoryData]:
+    """获取钱包交易流水（广告扣费、充值等）.
+
+    Args:
+        start_time:           起始时间（Unix 时间戳，秒）
+        end_time:             结束时间（Unix 时间戳，秒）
+        limit:                每页条数
+        offset:               偏移量
+        transaction_type_list: 筛选的交易类型列表，空列表表示全部
+        cookies:              已有 cookie
+    """
+    payload = {
+        "start_time": start_time,
+        "end_time": end_time,
+        "transaction_type_list": transaction_type_list or [],
+        "limit": limit,
+        "offset": offset,
+        "new_transaction_log_flag": True,
+    }
+
+    resp = httpx.post(
+        TRANSACTION_URL,
+        json=payload,
+        headers=COMMON_HEADERS,
+        cookies=cookies,
+    )
+    raw = _json(resp)
+    if not raw or raw.get("code") != 0:
+        return ApiResult(
+            success=False,
+            cookies=dict(resp.cookies),
+            data=TransactionHistoryData(list=[], total=0),
+            response=resp,
+        )
+
+    data_raw = raw.get("data", {})
+    items = [TransactionLogItem(**item) for item in data_raw.get("translog_list", [])]
+    data = TransactionHistoryData(list=items, total=data_raw.get("total", 0))
+    return ApiResult(
+        success=True,
+        cookies=dict(resp.cookies),
+        data=data,
         response=resp,
     )
 
