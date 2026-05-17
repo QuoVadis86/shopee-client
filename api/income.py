@@ -28,18 +28,24 @@ class SummaryResponse(BaseModel):
     marketing_commission: float = 0.0
     deductions: float = 0.0
     total_disbursement_USD: float = 0.0
+    total_platform_fees: float = 0.0
 
 
 @router.get("/summary/{shopee_id}", response_model=SummaryResponse)
 def summary(
     shopee_id: int,
-    year: int = Query(default=None, ge=2020, le=2100, description="年份，默认当年"),
-    months: list[int] = Query(default=None, ge=1, le=12, description="月份列表，默认全年"),
+    year: int = Query(default=None, description="年份，默认当年"),
+    months: list[int] = Query(default=None, description="月份列表 1-12，默认截至当前月"),
 ):
     """获取指定店铺多个月份的进账报表汇总."""
     if year is None:
         year = datetime.now().year
     if not months:
-        months = list(range(1, 13))
-    data = get_summary(year, sorted(set(months)), shopee_id)
+        now = datetime.now()
+        if year == now.year:
+            months = list(range(1, now.month + 1))
+        else:
+            months = list(range(1, 13))
+    months = sorted(set(m for m in months if 1 <= m <= 12))
+    data = get_summary(year, months, shopee_id)
     return SummaryResponse(**data.__dict__)

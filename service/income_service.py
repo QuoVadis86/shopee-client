@@ -25,6 +25,7 @@ class SummaryData:
         self.marketing_commission = 0.0
         self.deductions = 0.0
         self.total_disbursement_USD = 0.0
+        self.total_platform_fees = 0.0  # 平台所有扣费总额
 
 
 def _summarize_month(year: int, month: int,
@@ -53,6 +54,12 @@ def _summarize_month(year: int, month: int,
         s.marketing_commission += d.marketing_commission
         s.deductions += sum(d.deductions)
         s.total_disbursement_USD += d.total_disbursement_USD
+        # 平台扣费 = 佣金 + 交易费 + 服务费 + 营销费 + 优惠券 + 其他扣款
+        s.total_platform_fees += (
+            d.commission + d.transaction_fee + d.platform_infra_fee
+            + d.marketing_commission + d.seller_sponsored_coupon
+            + sum(d.other_deductions) + sum(d.deductions)
+        )
 
 
 def get_summary(year: int, months: list[int],
