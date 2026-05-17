@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 # ── 进账报表 ────────────────────────────────────────────
@@ -44,6 +44,48 @@ class IncomeStatementData:
 class RequestIncomeStatementData:
     """申请生成进账报表响应."""
     document_id: int
+
+
+# ── 进账报表解析结果 ────────────────────────────────────
+
+@dataclass
+class IncomeDetail:
+    """进账报表 PDF 解析结果，所有数值字段默认 ``0.0``，未出现在 PDF 中的字段不会缺失。
+
+    所有货币值使用 float 类型。
+    负数表示从应付金额中扣除的项（费用/佣金等）；正数表示增加项（退款、补贴等）。
+    """
+
+    # ── 基本信息 ──
+    statement_date: str = ""           # 报表日期，格式 YYYY-MM-DD
+    payee_id: str = ""                 # 收款方 ID
+    filename: str = ""                 # 源文件名或 URL
+
+    # ── 净额 ──
+    total_disbursement_THB: float = 0.0  # 本次应付净额（泰铢）
+
+    # ── 收入项（正数） ──
+    buyer_item_amount: float = 0.0       # 买家商品总额（THB）
+    buyer_shipping_fee: float = 0.0      # 买家承担的运费（THB）
+    seller_shipping_fee: float = 0.0     # 卖家承担的运费（通常为负数，可能含 ? 表示估算，THB）
+    shopee_shipping_subsidy: float = 0.0 # Shopee 补贴的运费（THB）
+
+    # ── 扣款项（负数） ──
+    withholding_tax: float = 0.0         # 预扣税（带 ** 标记的项目，THB）
+    platform_infra_fee: float = 0.0      # 平台基础服务费（通常介于 -1 到 -10，THB）
+    commission: float = 0.0              # 平台佣金/手续费（THB）
+    seller_sponsored_coupon: float = 0.0 # 卖家补贴的券/折扣（THB）
+    other_deductions: list[float] = field(default_factory=list)  # 其他扣款（按序，THB）
+    transaction_fee: float = 0.0         # 交易费（THB）
+    marketing_commission: float = 0.0    # 营销佣金（THB）
+    deductions: list[float] = field(default_factory=list)         # 其他扣款（按序，THB）
+
+    # ── 外币 ──
+    total_disbursement_USD: float = 0.0  # 本次应付净额（美元，若存在）
+    exchange_rate: float = 0.0           # 汇率（THB 每 USD）
+
+    # ── 校验 ──
+    validation_difference: float = 0.0   # 各项之和与 total_disbursement_THB 的差值（>1 时有效）
 
 
 # ── 进账报表生成状态 ────────────────────────────────────

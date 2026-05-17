@@ -57,3 +57,10 @@ GET_INCOME_STATUS_URL = (
     "https://seller.shopee.cn/api/v4/accounting/cbpc/seller_income/"
     "income_statement/get_generated_income_statements_by_ids"
 )
+
+# 下载进账报表 PDF 文件（GET，参数 ?document_id=xxx）
+
+DOWNLOAD_INCOME_URL = (
+    "https://seller.shopee.cn/api/v4/accounting/cbpc/seller_income/"
+    "income_statement/download_income_statement_file"
+)

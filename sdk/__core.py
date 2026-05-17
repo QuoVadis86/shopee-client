@@ -5,14 +5,17 @@
 """
 
 import hashlib
+import os
+import tempfile
 
 import httpx
 from dataclasses import dataclass, field
 from typing import Generic, Optional, TypeVar
 
-from utils import _json
+from utils import _json, parse_shopee_pdf
 from __api import (
     COMMON_HEADERS,
+    DOWNLOAD_INCOME_URL,
     GET_INCOME_STATUS_URL,
     GET_INCOME_URL,
     GET_VCODE_URL,
@@ -23,6 +26,7 @@ from __api import (
 )
 from __models import (
     CursorPage,
+    IncomeDetail,
     IncomeStatementData,
     IncomeStatementItem,
     IncomeStatementStatusItem,
@@ -186,10 +190,17 @@ def request_income_statement(
 ) -> ApiResult[RequestIncomeStatementData]:
     """申请生成进账报表 PDF.
 
+    .. note::
+
+        **日期格式注意** — ``start_time`` / ``end_time`` 是 ``YYYYMMDD``
+        （如 ``"20251001"``），与
+        :attr:`IncomeStatementItem.start_date` 的 ``YYYY-MM-DD``
+        （如 ``"2025-10-01"``）**不同**，不要混用。
+
     Args:
         statement_type: 报表类型，如 ``"fixed_date"``
-        start_time:     起始日期，格式 ``YYYYMMDD``
-        end_time:       结束日期，格式 ``YYYYMMDD``
+        start_time:     起始日期，格式 ``YYYYMMDD``（如 ``"20251001"``）
+        end_time:       结束日期，格式 ``YYYYMMDD``（如 ``"20251001"``）
         payout_ids:     要生成的报表 payout_id 列表
         cookies:        已有 cookie（必须含 SPC_CNSC_SESSION）
     """
@@ -238,6 +249,66 @@ def get_income_statement_status(
         success=resp.is_success,
         cookies=dict(resp.cookies),
         data=items,
+        response=resp,
+    )
+
+
+# ── 下载进账报表 PDF ───────────────────────────────────
+
+def get_income_detail(
+    document_id: int,
+    save: bool = False,
+    cookies: Optional[dict[str, str]] = None,
+) -> ApiResult[IncomeDetail]:
+    """获取进账报表详情（下载 PDF 并解析返回结构化数据）.
+
+    内部使用 ``parse_shopee_pdf`` 解析，返回 ``IncomeDetail`` 结构体，
+    所有数值字段默认为 ``0.0``，不会缺失。
+
+    Args:
+        document_id: 要获取详情的报表 document_id
+        save:        是否将 PDF 保存到 ``instance/income/{document_id}.pdf``
+        cookies:     已有 cookie（必须含 SPC_CNSC_SESSION）
+    """
+    resp = httpx.get(
+        DOWNLOAD_INCOME_URL,
+        params={"document_id": document_id},
+        headers=COMMON_HEADERS,
+        cookies=cookies,
+    )
+    if not resp.is_success:
+        return ApiResult(
+            success=False,
+            cookies=dict(resp.cookies),
+            data=None,
+            response=resp,
+        )
+
+    if save:
+        # 保存到 instance/income/
+        _instance_dir = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)), "instance", "income"
+        )
+        os.makedirs(_instance_dir, exist_ok=True)
+        save_path = os.path.join(_instance_dir, f"{document_id}.pdf")
+        with open(save_path, "wb") as f:
+            f.write(resp.content)
+    else:
+        # 临时文件，用完即删
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
+            f.write(resp.content)
+            save_path = f.name
+
+    try:
+        data = parse_shopee_pdf(save_path)
+    finally:
+        if not save:
+            os.unlink(save_path)
+
+    return ApiResult(
+        success=True,
+        cookies=dict(resp.cookies),
+        data=data,
         response=resp,
     )
 

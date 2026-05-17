@@ -7,6 +7,8 @@ import io
 from urllib.request import urlopen
 from urllib.parse import urlparse
 import httpx
+
+from __models import IncomeDetail
 # ── 金额单位转换 ──────────────────────────────────────────
 
 # Shopee 进账报表的金额以 1/100,000 泰铢为最小单位存储。
@@ -73,7 +75,7 @@ def _read_pdf(source) -> str:
     return text
 
 
-def parse_shopee_pdf(source: str) -> dict:
+def parse_shopee_pdf(source: str) -> IncomeDetail:
     """
     解析 Shopee 泰国站对账单 PDF
 
@@ -81,30 +83,9 @@ def parse_shopee_pdf(source: str) -> dict:
         source: 本地文件路径 或 HTTP/HTTPS URL
 
     返回:
-        dict，包含所有解析字段。返回的键说明如下（键均为英文）：
-
-        - statement_date: 报表日期，格式 YYYY-MM-DD
-        - payee_id: 收款方 ID
-        - filename: 源文件名或 URL
-        - total_disbursement_THB: 本次应付净额（泰铢）
-        - buyer_item_amount: 买家商品总额（正数，THB）
-        - buyer_shipping_fee: 买家承担的运费（正数，THB）
-        - seller_shipping_fee: 卖家承担的运费（通常为负数，可能含 '?' 表示估算，THB）
-        - shopee_shipping_subsidy: Shopee 补贴的运费（正数，THB）
-        - withholding_tax: 预扣税（带 '**' 标记的项目，THB）
-        - platform_infra_fee: 平台基础服务费（通常介于 -1 到 -10 之间，THB）
-        - commission: 平台佣金/手续费（负数，THB）
-        - seller_sponsored_coupon: 卖家补贴的券/折扣（负数，THB）
-        - other_deduction_*: 其他扣款（负数，按序命名，例如 other_deduction_1）
-        - transaction_fee: 交易费（负数，THB）
-        - marketing_commission: 营销佣金（负数，THB，若存在）
-        - deduction_*: 其他扣款（按序命名，THB）
-        - total_disbursement_USD: 本次应付净额（美元，若存在）
-        - exchange_rate: 汇率（THB 每 USD）
-        - _validation_difference: 验证差异（计算出的各项之和 与 total_disbursement_THB 的差值，若差异 > 1 则返回）
+        ``IncomeDetail`` 结构体，所有数值字段默认为 ``0.0``，未出现在 PDF 中的字段不会缺失。
 
     说明:
-        - 所有货币键使用数值类型（int 或 float）。
         - 负数表示从应付金额中扣除的项（费用/佣金等）；正数表示增加项（退款、补贴等）。
     """
     # 判断是否为 URL
@@ -293,10 +274,38 @@ def parse_shopee_pdf(source: str) -> dict:
             vals.append(v)
     calc = sum(vals)
     actual = result.get("total_disbursement_THB", 0)
-    if actual and abs(calc - actual) > 1:
-        result["_validation_difference"] = round(calc - actual, 2)
+    validation_diff = round(calc - actual, 2) if actual and abs(calc - actual) > 1 else 0.0
 
-    return result
+    # 收集动态命名的扣款项
+    other_deductions = []
+    deductions = []
+    for k in list(result):
+        if k.startswith("other_deduction_"):
+            other_deductions.append(result.pop(k))
+        elif k.startswith("deduction_"):
+            deductions.append(result.pop(k))
+
+    return IncomeDetail(
+        statement_date=result.get("statement_date", ""),
+        payee_id=result.get("payee_id", ""),
+        filename=result.get("filename", ""),
+        total_disbursement_THB=result.get("total_disbursement_THB", 0.0),
+        buyer_item_amount=result.get("buyer_item_amount", 0.0),
+        buyer_shipping_fee=result.get("buyer_shipping_fee", 0.0),
+        seller_shipping_fee=result.get("seller_shipping_fee", 0.0),
+        shopee_shipping_subsidy=result.get("shopee_shipping_subsidy", 0.0),
+        withholding_tax=result.get("withholding_tax", 0.0),
+        platform_infra_fee=result.get("platform_infra_fee", 0.0),
+        commission=result.get("commission", 0.0),
+        seller_sponsored_coupon=result.get("seller_sponsored_coupon", 0.0),
+        other_deductions=other_deductions,
+        transaction_fee=result.get("transaction_fee", 0.0),
+        marketing_commission=result.get("marketing_commission", 0.0),
+        deductions=deductions,
+        total_disbursement_USD=result.get("total_disbursement_USD", 0.0),
+        exchange_rate=result.get("exchange_rate", 0.0),
+        validation_difference=validation_diff,
+    )
 
 
 if __name__ == "__main__":
